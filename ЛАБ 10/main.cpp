@@ -1,82 +1,130 @@
 #include <iostream>
 #include <iomanip>
 #include <cmath>
+#include <string>
 using namespace std;
 
-int nf = 0;
+enum FuncType
+{
+    QUAD,
+    NONSMOOTH,
+    ROSENBROCK
+};
 
+struct Result
+{
+    string name;
+    double x1, x2, f;
+    int basePoints;
+    int nf;
+};
+
+FuncType typeF;
+int NF = 0;
+
+// Обчислення функції
 double F(double x1, double x2)
 {
-    nf++;
+    NF++;
 
-    return (1 - x1) * (1 - x1)
-         + 100 * (x2 - x1 * x1) * (x2 - x1 * x1);
+    if (typeF == QUAD)
+    {
+        return 4*x1*x1 + 3*x2*x2
+             + 2*x1*x2 - 18*x1 + 12*x2;
+    }
+
+    if (typeF == NONSMOOTH)
+    {
+        return 2*fabs(x1 - 1)
+             + 3*fabs(x2 + 2)
+             + 0.5*(x1 - 1)*(x1 - 1);
+    }
+
+    return (1 - x1)*(1 - x1)
+         + 100*(x2 - x1*x1)*(x2 - x1*x1);
 }
 
-// дослідний пошук
-void explore(double y1, double y2, double Fy, double d,
-             double &z1, double &z2, double &Fz, int &pr)
+// Значення без збільшення NF
+double Fraw(double x1, double x2)
+{
+    if (typeF == QUAD)
+    {
+        return 4*x1*x1 + 3*x2*x2
+             + 2*x1*x2 - 18*x1 + 12*x2;
+    }
+
+    if (typeF == NONSMOOTH)
+    {
+        return 2*fabs(x1 - 1)
+             + 3*fabs(x2 + 2)
+             + 0.5*(x1 - 1)*(x1 - 1);
+    }
+
+    return (1 - x1)*(1 - x1)
+         + 100*(x2 - x1*x1)*(x2 - x1*x1);
+}
+
+// Дослідницький пошук
+void explore(double y1, double y2,
+             double Fy, double d,
+             double &z1, double &z2,
+             double &Fz)
 {
     z1 = y1;
     z2 = y2;
     Fz = Fy;
 
-    pr = 0;
+    double f = F(z1 + d, z2);
 
-    double Ft;
-
-    // x1 +
-    Ft = F(z1 + d, z2);
-    pr++;
-
-    if (Ft < Fz)
+    if (f < Fz)
     {
-        z1 = z1 + d;
-        Fz = Ft;
+        z1 += d;
+        Fz = f;
     }
     else
     {
-        // x1 -
-        Ft = F(z1 - d, z2);
-        pr++;
+        f = F(z1 - d, z2);
 
-        if (Ft < Fz)
+        if (f < Fz)
         {
-            z1 = z1 - d;
-            Fz = Ft;
+            z1 -= d;
+            Fz = f;
         }
     }
 
-    // x2 +
-    Ft = F(z1, z2 + d);
-    pr++;
+    f = F(z1, z2 + d);
 
-    if (Ft < Fz)
+    if (f < Fz)
     {
-        z2 = z2 + d;
-        Fz = Ft;
+        z2 += d;
+        Fz = f;
     }
     else
     {
-        // x2 -
-        Ft = F(z1, z2 - d);
-        pr++;
+        f = F(z1, z2 - d);
 
-        if (Ft < Fz)
+        if (f < Fz)
         {
-            z2 = z2 - d;
-            Fz = Ft;
+            z2 -= d;
+            Fz = f;
         }
     }
 }
 
-int main()
+// Хук-Дживс
+Result hookeJeeves(string name,
+                   FuncType type,
+                   double start1,
+                   double start2,
+                   double d0,
+                   double eps,
+                   bool print)
 {
-    double x1 = -1.2;
-    double x2 = 1.0;
+    typeF = type;
+    NF = 0;
 
-    double d = 1.0;
-    double eps = 0.0001;
+    double x1 = start1;
+    double x2 = start2;
 
     double Fb = F(x1, x2);
 
@@ -84,51 +132,29 @@ int main()
     double y2 = x2;
     double Fy = Fb;
 
+    double d = d0;
+
     bool pattern = false;
 
     int k = 0;
 
-    cout << fixed << setprecision(6);
-
-    cout << "Metod Hooka-Jeevesa - Rosenbrock\n\n";
-
-    cout << left
-         << setw(4)  << "k"
-         << setw(22) << "Diya"
-         << setw(12) << "zvidky x1"
-         << setw(12) << "zvidky x2"
-         << setw(13) << "F"
-         << setw(10) << "d"
-         << setw(12) << "kudy x1"
-         << setw(12) << "kudy x2"
-         << setw(13) << "Fnew"
-         << setw(8)  << "prob"
-         << "NF"
-         << endl;
-
-    cout << string(130, '-') << endl;
+    if (print)
+    {
+        cout << "\n" << name << endl;
+        cout << "Start = (" << x1 << "; " << x2 << ")" << endl;
+        cout << "Delta0 = " << d0 << ", eps = " << eps << endl << endl;
+    }
 
     while (true)
     {
         double z1, z2, Fz;
-        int pr;
 
-        explore(y1, y2, Fy, d, z1, z2, Fz, pr);
-
-        cout << left
-             << setw(4)  << k
-             << setw(22)
-             << (pattern ? "doslidnyi zi zrazka" : "doslidnyi z bazy")
-             << setw(12) << y1
-             << setw(12) << y2
-             << setw(13) << Fy
-             << setw(10) << d
-             << setw(12) << z1
-             << setw(12) << z2
-             << setw(13) << Fz
-             << setw(8)  << pr
-             << nf
-             << endl;
+        explore(
+            y1, y2,
+            Fy, d,
+            z1, z2,
+            Fz
+        );
 
         if (Fz < Fb)
         {
@@ -139,83 +165,159 @@ int main()
             x2 = z2;
             Fb = Fz;
 
-            y1 = z1 + (z1 - old1);
-            y2 = z2 + (z2 - old2);
+            y1 = x1 + (x1 - old1);
+            y2 = x2 + (x2 - old2);
 
             Fy = F(y1, y2);
 
             k++;
-
-            cout << left
-                 << setw(4)  << k
-                 << setw(22) << "nova baza -> zrazok"
-                 << setw(12) << x1
-                 << setw(12) << x2
-                 << setw(13) << Fb
-                 << setw(10) << d
-                 << setw(12) << y1
-                 << setw(12) << y2
-                 << setw(13) << Fy
-                 << setw(8)  << 1
-                 << nf
-                 << endl;
-
             pattern = true;
-        }
-        else if (pattern)
-        {
-            y1 = x1;
-            y2 = x2;
-            Fy = Fb;
 
-            pattern = false;
-
-            cout << left
-                 << setw(4)  << k
-                 << setw(22) << "povernennya v bazu"
-                 << setw(12) << x1
-                 << setw(12) << x2
-                 << setw(13) << Fb
-                 << setw(10) << d
-                 << setw(12) << "-"
-                 << setw(12) << "-"
-                 << setw(13) << "-"
-                 << setw(8)  << 0
-                 << nf
-                 << endl;
+            if (print)
+            {
+                cout << "Base " << k
+                     << ": (" << x1
+                     << "; " << x2
+                     << "), F = " << Fb
+                     << ", NF = " << NF
+                     << endl;
+            }
         }
         else
         {
-            d = d / 2;
+            if (pattern)
+            {
+                y1 = x1;
+                y2 = x2;
+                Fy = Fb;
 
-            cout << left
-                 << setw(4)  << k
-                 << setw(22) << "droblennya d"
-                 << setw(12) << x1
-                 << setw(12) << x2
-                 << setw(13) << Fb
-                 << setw(10) << d
-                 << setw(12) << "-"
-                 << setw(12) << "-"
-                 << setw(13) << "-"
-                 << setw(8)  << 0
-                 << nf
-                 << endl;
+                pattern = false;
 
-            if (d < eps)
-                break;
+                if (print)
+                    cout << "Return to base" << endl;
+            }
+            else
+            {
+                d /= 2.0;
 
-            y1 = x1;
-            y2 = x2;
-            Fy = Fb;
+                if (print)
+                    cout << "Delta = " << d << endl;
+
+                if (d < eps)
+                    break;
+
+                y1 = x1;
+                y2 = x2;
+                Fy = Fb;
+            }
         }
     }
 
-    cout << "\nResult:\n";
-    cout << "x* = (" << x1 << "; " << x2 << ")" << endl;
-    cout << "F(x*) = " << Fb << endl;
-    cout << "Bazovyh tochok: " << k << endl;
-    cout << "NF = " << nf << endl;
+    Result r;
+
+    r.name = name;
+    r.x1 = x1;
+    r.x2 = x2;
+    r.f = Fraw(x1, x2);
+    r.basePoints = k;
+    r.nf = NF;
+
+    if (print)
+    {
+        cout << "\nResult:" << endl;
+        cout << "x* = (" << r.x1 << "; " << r.x2 << ")" << endl;
+        cout << "F = " << r.f << endl;
+        cout << "Base points = " << r.basePoints << endl;
+        cout << "NF = " << r.nf << endl;
+    }
+
+    return r;
+}
+
+int main()
+{
+    cout << fixed << setprecision(6);
+
+    // Своя функція, Delta0 = 1
+    Result r1 =
+        hookeJeeves(
+            "1. Variant 15, Delta0 = 1",
+            QUAD,
+            9, 0,
+            1.0,
+            0.01,
+            true
+        );
+
+    // Своя функція, Delta0 = 0.7
+    Result r2 =
+        hookeJeeves(
+            "2. Variant 15, Delta0 = 0.7",
+            QUAD,
+            9, 0,
+            0.7,
+            0.01,
+            true
+        );
+
+    // Негладка функція
+    Result r3 =
+        hookeJeeves(
+            "3. Nonsmooth G",
+            NONSMOOTH,
+            5, -3,
+            1.0,
+            0.01,
+            true
+        );
+
+    // Rosenbrock eps = 0.01
+    Result r4 =
+        hookeJeeves(
+            "4. Rosenbrock, eps = 0.01",
+            ROSENBROCK,
+            -1.2, 1,
+            1.0,
+            0.01,
+            true
+        );
+
+    // Rosenbrock eps = 0.0001
+    Result r5 =
+        hookeJeeves(
+            "5. Rosenbrock, eps = 0.0001",
+            ROSENBROCK,
+            -1.2, 1,
+            1.0,
+            0.0001,
+            true
+        );
+
+    // Зведена таблиця
+    cout << "\nSUMMARY\n";
+
+    cout << left
+         << setw(32) << "Task"
+         << setw(13) << "x1"
+         << setw(13) << "x2"
+         << setw(15) << "F"
+         << setw(12) << "Base"
+         << "NF"
+         << endl;
+
+    Result arr[5] = {r1, r2, r3, r4, r5};
+
+    for (int i = 0; i < 5; i++)
+    {
+        cout << left
+             << setw(32) << arr[i].name
+             << setw(13) << arr[i].x1
+             << setw(13) << arr[i].x2
+             << setw(15) << arr[i].f
+             << setw(12) << arr[i].basePoints
+             << arr[i].nf
+             << endl;
+    }
 
     return 0;
 }
