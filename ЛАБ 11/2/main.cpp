@@ -12,6 +12,10 @@ double epsInner = 0.01;
 
 int mode = 1;
 
+double barrierX1 = 0;
+double barrierX2 = 0;
+double barrierF = 0;
+
 /*
 mode:
 1 - одне обмеження g1 <= 0
@@ -655,6 +659,10 @@ void barrierMethod()
         mu /= 10.0;
     }
 
+    barrierX1 = x1;
+    barrierX2 = x2;
+    barrierF = F(x1, x2);
+
     cout << "NPhi sum = "
          << totalPhi << endl;
 
@@ -828,13 +836,27 @@ int main()
     cout << "3. RIVNIST x1 - x2 = 3\n";
     cout << "------------------------------\n";
 
+    // Результат нерівності
+    mode = 1;
+
+    Result ineq =
+        SUMT(
+            9, 0,
+            10,
+            0.01,
+            false
+        );
+
+    // Результат рівності
     mode = 2;
 
     Result eq =
-        SUMT(9, 0,
-             10,
-             0.01,
-             true);
+        SUMT(
+            9, 0,
+            10,
+            0.01,
+            true
+        );
 
     cout << "\nResult:\n";
 
@@ -854,12 +876,68 @@ int main()
     cout << "NPhi = "
          << eq.totalPhi << endl;
 
+    cout << "\nEquality vs inequality:\n";
+
+    cout << "Inequality x = ("
+         << ineq.x1 << "; "
+         << ineq.x2 << ")"
+         << endl;
+
+    cout << "Equality x = ("
+         << eq.x1 << "; "
+         << eq.x2 << ")"
+         << endl;
+
+    double diff =
+        sqrt(
+            (ineq.x1 - eq.x1) *
+            (ineq.x1 - eq.x1)
+            +
+            (ineq.x2 - eq.x2) *
+            (ineq.x2 - eq.x2)
+        );
+
+    cout << "Difference = "
+         << diff << endl;
+
 
     cout << "\n------------------------------\n";
     cout << "4. LOG-BARRIER\n";
     cout << "------------------------------\n";
 
     barrierMethod();
+
+    double exactF = -34.0;
+
+    cout << "\nTwo-sided estimate:\n";
+
+    cout << "Penalty F = "
+         << ineq.f << endl;
+
+    cout << "Exact F* = "
+         << exactF << endl;
+
+    cout << "Barrier F = "
+         << barrierF << endl;
+
+    cout << ineq.f
+         << " <= "
+         << exactF
+         << " <= "
+         << barrierF
+         << endl;
+
+    if (ineq.f <= exactF &&
+        exactF <= barrierF)
+    {
+        cout << "Estimate: OK"
+             << endl;
+    }
+    else
+    {
+        cout << "Estimate: ERROR"
+             << endl;
+    }
 
 
     cout << "\n------------------------------\n";
@@ -905,6 +983,36 @@ int main()
 
     cout << "NPhi = "
          << two.totalPhi
+         << endl;
+
+    cout << "\nAnalytical KKT:\n";
+
+    cout << "x* = (1.000000; -2.000000)"
+         << endl;
+
+    cout << "F* = -30.000000"
+         << endl;
+
+    cout << "lambda1 = 14.000000"
+         << endl;
+
+    cout << "lambda2 = 12.000000"
+         << endl;
+
+    cout << "\nNumerical KKT:\n";
+
+    cout << "lambda1 = "
+         << two.lambda1 << endl;
+
+    cout << "lambda2 = "
+         << two.lambda2 << endl;
+
+    cout << "error lambda1 = "
+         << fabs(two.lambda1 - 14.0)
+         << endl;
+
+    cout << "error lambda2 = "
+         << fabs(two.lambda2 - 12.0)
          << endl;
 
 
