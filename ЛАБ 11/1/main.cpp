@@ -172,12 +172,11 @@ double golden(double x1, double x2,
 }
 
 // Метод Флетчера-Рівса
-int fletcherReeves(double &x1, double &x2)
+int fletcherReeves(double &x1, double &x2, bool print)
 {
     double eps = 0.01;
 
     double g1, g2;
-
     gradPhi(x1, x2, g1, g2);
 
     double d1 = -g1;
@@ -185,50 +184,105 @@ int fletcherReeves(double &x1, double &x2)
 
     int iter = 0;
 
+    if (print)
+    {
+        cout << "\nFR protocol for r = 1\n";
+
+        cout << left
+             << setw(4)  << "k"
+             << setw(12) << "x1"
+             << setw(12) << "x2"
+             << setw(14) << "Phi"
+             << setw(12) << "g1"
+             << setw(12) << "g2"
+             << setw(12) << "|g|"
+             << setw(12) << "d1"
+             << setw(12) << "d2"
+             << setw(12) << "h"
+             << "beta"
+             << endl;
+    }
+
     while (true)
     {
-        double norm = sqrt(g1 * g1 + g2 * g2);
+        double gnorm =
+            sqrt(g1*g1 + g2*g2);
 
-        if (norm <= eps)
+        if (gnorm <= eps)
             break;
+
+        double oldPhi =
+            Phi(x1, x2);
 
         double a, b;
 
-        svenn(x1, x2, d1, d2, a, b);
+        svenn(x1, x2,
+              d1, d2,
+              a, b);
 
-        double h = golden(x1, x2,
-                          d1, d2,
-                          a, b);
+        double h =
+            golden(x1, x2,
+                   d1, d2,
+                   a, b);
 
-        x1 = x1 + h * d1;
-        x2 = x2 + h * d2;
+        double nx1 =
+            x1 + h*d1;
+
+        double nx2 =
+            x2 + h*d2;
 
         double ng1, ng2;
 
-        gradPhi(x1, x2, ng1, ng2);
+        gradPhi(nx1, nx2,
+                ng1, ng2);
 
         double beta =
-            (ng1 * ng1 + ng2 * ng2) /
-            (g1 * g1 + g2 * g2);
+            (ng1*ng1 + ng2*ng2) /
+            (g1*g1 + g2*g2);
+
+        if (print)
+        {
+            cout << left
+                 << setw(4)  << iter
+                 << setw(12) << x1
+                 << setw(12) << x2
+                 << setw(14) << oldPhi
+                 << setw(12) << g1
+                 << setw(12) << g2
+                 << setw(12) << gnorm
+                 << setw(12) << d1
+                 << setw(12) << d2
+                 << setw(12) << h
+                 << beta
+                 << endl;
+        }
 
         iter++;
 
-        // Рестарт через n = 2 кроки
         if (iter % 2 == 0)
             beta = 0;
 
-        d1 = -ng1 + beta * d1;
-        d2 = -ng2 + beta * d2;
+        d1 = -ng1 + beta*d1;
+        d2 = -ng2 + beta*d2;
+
+        x1 = nx1;
+        x2 = nx2;
 
         g1 = ng1;
         g2 = ng2;
 
-        // Захист від нескінченного циклу
         if (iter > 1000)
             break;
     }
 
     return iter;
+}
+
+// Аналітичний x(r) із системи 2x2
+void analyticX(double r, double &x1, double &x2)
+{
+    x1 = 3.0 * (5.0*r + 11.0) / (9.0*r + 11.0);
+    x2 = 3.0 * (-4.0*r - 11.0) / (9.0*r + 11.0);
 }
 
 int main()
@@ -266,7 +320,9 @@ int main()
          << setw(14) << "g"
          << setw(14) << "rP"
          << setw(14) << "lambda"
-         << "NPhi sum"
+         << setw(12) << "NPhi sum"
+         << setw(26) << "exact"
+         << "error"
          << endl;
 
     cout << string(160, '-') << endl;
@@ -281,7 +337,20 @@ int main()
         nPhi = 0;
         nGrad = 0;
 
-        int iter = fletcherReeves(x1, x2);
+        bool printFR = (r == 1.0);
+
+        int iter =
+            fletcherReeves(
+                x1, x2,
+                printFR
+            );
+
+        double ax1, ax2;
+        analyticX(r, ax1, ax2);
+
+        double err =
+            sqrt((x1 - ax1)*(x1 - ax1) +
+                 (x2 - ax2)*(x2 - ax2));
 
         double g = G(x1, x2);
 
@@ -312,6 +381,11 @@ int main()
              << setw(14) << rP
              << setw(14) << lambda
              << totalPhi
+             << "  exact=("
+             << ax1 << "; "
+             << ax2 << ")"
+             << "  error="
+             << err
              << endl;
 
         if (rP <= eps)
@@ -384,7 +458,7 @@ int main()
     nPhi = 0;
     nGrad = 0;
 
-    int iter = fletcherReeves(x1, x2);
+    int iter = fletcherReeves(x1, x2, false);
 
     double g = G(x1, x2);
 
