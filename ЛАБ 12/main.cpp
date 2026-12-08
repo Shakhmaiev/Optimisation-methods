@@ -13,6 +13,12 @@ struct Wall
     string name;
 };
 
+// Значення порушення стіни
+double violation(const Wall& w, double x1, double x2)
+{
+    return w.a1*x1 + w.a2*x2 - w.b;
+}
+
 struct Result
 {
     double x1, x2;
@@ -29,7 +35,6 @@ int NF = 0;
 int Ngrad = 0;
 
 const double EPS = 0.01;
-const double ACTIVE_EPS = 1e-8;
 const double INF = 1e100;
 
 
@@ -91,118 +96,57 @@ bool feasible(double x1, double x2,
 }
 
 
-// Проєкція початкової точки на допустиму множину
-
-
-void projectPoint(double &x1, double &x2,
-                  const vector<Wall> &walls)
+// Крок 0: проекція на найбільш порушену стіну
+void makeFeasible(double &x1, double &x2,
+                  const vector<Wall>& walls)
 {
-    if (feasible(x1, x2, walls))
-        return;
+    const double EPS = 1e-8;
 
-    double ox = x1;
-    double oy = x2;
+    cout << "Step 0:" << endl;
+    cout << "start = (" << x1 << "; " << x2 << ")" << endl;
 
-    double best = INF;
+    int projections = 0;
 
-    double bx = x1;
-    double by = x2;
-
-    // Проєкції на окремі стіни
-
-    for (int i = 0; i < (int)walls.size(); i++)
+    for (int step = 0; step < 1000; step++)
     {
-        double g = G(walls[i], ox, oy);
+        int j = -1;
+        double maxG = EPS;
 
-        double n2 =
-            walls[i].a1 * walls[i].a1 +
-            walls[i].a2 * walls[i].a2;
-
-        double px =
-            ox - g / n2 * walls[i].a1;
-
-        double py =
-            oy - g / n2 * walls[i].a2;
-
-        if (feasible(px, py, walls, 1e-8))
+        for (int i = 0; i < (int)walls.size(); i++)
         {
-            double dist =
-                (px - ox) * (px - ox) +
-                (py - oy) * (py - oy);
+            double g = violation(walls[i], x1, x2);
 
-            if (dist < best)
+            if (g > maxG)
             {
-                best = dist;
-
-                bx = px;
-                by = py;
+                maxG = g;
+                j = i;
             }
         }
+
+        if (j == -1)
+            break;
+
+        double norm2 =
+            walls[j].a1*walls[j].a1 +
+            walls[j].a2*walls[j].a2;
+
+        x1 -= maxG / norm2 * walls[j].a1;
+        x2 -= maxG / norm2 * walls[j].a2;
+
+        projections++;
     }
 
-    // Перетини двох стін
+    cout << "projections = "
+         << projections << endl;
 
-    for (int i = 0; i < (int)walls.size(); i++)
-    {
-        for (int j = i + 1;
-             j < (int)walls.size(); j++)
-        {
-            double det =
-                walls[i].a1 * walls[j].a2 -
-                walls[i].a2 * walls[j].a1;
-
-            if (fabs(det) < 1e-12)
-                continue;
-
-            double px =
-                (walls[i].b * walls[j].a2 -
-                 walls[i].a2 * walls[j].b) / det;
-
-            double py =
-                (walls[i].a1 * walls[j].b -
-                 walls[i].b * walls[j].a1) / det;
-
-            if (feasible(px, py, walls, 1e-8))
-            {
-                double dist =
-                    (px - ox) * (px - ox) +
-                    (py - oy) * (py - oy);
-
-                if (dist < best)
-                {
-                    best = dist;
-
-                    bx = px;
-                    by = py;
-                }
-            }
-        }
-    }
-
-    x1 = bx;
-    x2 = by;
+    cout << "feasible x = ("
+         << x1 << "; "
+         << x2 << ")"
+         << endl;
 }
 
 
 // Активні стіни 
-
-vector<int> activeSet(double x1, double x2,
-                      const vector<Wall> &walls)
-{
-    vector<int> I;
-
-    for (int i = 0;
-         i < (int)walls.size(); i++)
-    {
-        if (fabs(G(walls[i],
-                   x1, x2)) < ACTIVE_EPS)
-        {
-            I.push_back(i);
-        }
-    }
-
-    return I;
-}
 
 bool inActive(const vector<int> &I,
               int j)
@@ -553,22 +497,17 @@ Result rosen(string title,
 
     // Крок 0
 
-    if (!feasible(x1, x2, walls))
-    {
-        projectPoint(x1, x2,
-                     walls);
+    makeFeasible(x1, x2, walls);
 
-        cout << "Step 0 projection -> ("
-             << x1 << "; "
-             << x2 << ")"
-             << ", F = "
-             << Fraw(x1, x2)
-             << endl;
+    vector<int> active;
+
+    for (int i = 0; i < (int)walls.size(); i++)
+    {
+        if (fabs(violation(walls[i], x1, x2)) < 1e-6)
+            active.push_back(i);
     }
 
-    vector<int> I =
-        activeSet(x1, x2,
-                  walls);
+    vector<int> I = active;
 
     int k = 0;
 
@@ -971,7 +910,7 @@ int main()
 
 
     cout << "\n==============================\n";
-    cout << "6. COMPARISON WITH LAB 11\n";
+    cout << "6. ROSEN RESULTS\n";
 
     cout << left
          << setw(20) << "Method"
@@ -982,32 +921,6 @@ int main()
          << setw(14) << "F"
          << setw(14) << "porush"
          << "lambda"
-         << endl;
-
-    // ЛР 11, 1 обмеження
-
-    cout << setw(20)
-         << "Penalty LR11"
-
-         << setw(10)
-         << 5
-
-         << setw(10)
-         << 395
-
-         << setw(10)
-         << 18
-
-         << setw(26)
-         << "(1.666647;-1.333720)"
-
-         << setw(14)
-         << -34.002688
-
-         << setw(14)
-         << 0.000367
-
-         << "7.332619"
          << endl;
 
     // Розен, 1 обмеження
@@ -1046,32 +959,6 @@ int main()
         cout << run1.u[0];
 
     cout << endl;
-
-    // ЛР 11, два обмеження
-
-    cout << setw(20)
-         << "Penalty 2 LR11"
-
-         << setw(10)
-         << 5
-
-         << setw(10)
-         << 522
-
-         << setw(10)
-         << 23
-
-         << setw(26)
-         << "(1.001299;-1.999401)"
-
-         << setw(14)
-         << -30.016972
-
-         << setw(14)
-         << 0.000699
-
-         << "(13.988;11.982)"
-         << endl;
 
     // Розен, два обмеження
 
@@ -1140,14 +1027,6 @@ int main()
 
     cout << "Trajectory Rosen is printed "
          << "in RUN 1 and SECOND START.\n";
-
-    cout << "LR11 trajectory:\n";
-
-    cout << "(2.399999,-2.250000) -> "
-         << "(1.811863,-1.514833) -> "
-         << "(1.682685,-1.353540) -> "
-         << "(1.668294,-1.335368) -> "
-         << "(1.666647,-1.333720)\n";
 
 
     // 8. Коло, бонус
