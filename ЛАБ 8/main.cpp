@@ -1,7 +1,16 @@
 #include <iostream>
 #include <iomanip>
 #include <cmath>
+#include <string>
 using namespace std;
+
+struct Result
+{
+    string name;
+    double h0;
+    double x1, x2, f, error;
+    int iter, nf, ng;
+};
 
 double F(double x1, double x2)
 {
@@ -21,7 +30,8 @@ int znak(double x)
     return 0;
 }
 
-void metod(int m, double h0)
+// Один запуск методу
+Result metod(int m, double h0, bool print)
 {
     double x1 = 9;
     double x2 = 0;
@@ -34,29 +44,38 @@ void metod(int m, double h0)
     int ng = 0;
     int k = 0;
 
+    string name;
+
     if (m == 1)
-        cout << "\nSferychna metryka\n\n";
+        name = "Spherical";
     else if (m == 2)
-        cout << "\nKubichna metryka\n\n";
+        name = "Cubic";
     else
-        cout << "\nOktaedrychna metryka\n\n";
+        name = "Octahedral";
 
-    cout << left
-         << setw(4)  << "k"
-         << setw(11) << "x1"
-         << setw(11) << "x2"
-         << setw(13) << "F"
-         << setw(11) << "g1"
-         << setw(11) << "g2"
-         << setw(12) << "|g|"
-         << setw(11) << "d1"
-         << setw(11) << "d2"
-         << setw(10) << "h"
-         << setw(8)  << "drob"
-         << "Fnew"
-         << endl;
+    if (print)
+    {
+        cout << "\n"
+             << name
+             << ", h0 = "
+             << h0
+             << "\n\n";
 
-    cout << string(125, '-') << endl;
+        cout << left
+             << setw(4)  << "k"
+             << setw(11) << "x1"
+             << setw(11) << "x2"
+             << setw(13) << "F"
+             << setw(11) << "g1"
+             << setw(11) << "g2"
+             << setw(12) << "|g|"
+             << setw(11) << "d1"
+             << setw(11) << "d2"
+             << setw(10) << "h"
+             << setw(8)  << "drob"
+             << "Fnew"
+             << endl;
+    }
 
     while (k < 5000)
     {
@@ -64,40 +83,42 @@ void metod(int m, double h0)
         grad(x1, x2, g1, g2);
         ng++;
 
-        double gn = sqrt(g1*g1 + g2*g2);
+        double gn =
+            sqrt(g1*g1 + g2*g2);
 
         if (gn <= eps)
             break;
 
         double d1, d2;
 
-        // сферична
+        // Сферична метрика
         if (m == 1)
         {
             d1 = -g1 / gn;
             d2 = -g2 / gn;
         }
 
-        // кубічна
+        // Кубічна метрика
         else if (m == 2)
         {
             d1 = -znak(g1);
             d2 = -znak(g2);
         }
 
-        // октаедрична
+        // Октаедрична метрика
         else
         {
             d1 = 0;
             d2 = 0;
 
-            if (abs(g1) >= abs(g2))
+            if (fabs(g1) >= fabs(g2))
                 d1 = -znak(g1);
             else
                 d2 = -znak(g2);
         }
 
         int dr = 0;
+
         double xn1, xn2, fn;
 
         while (true)
@@ -111,32 +132,36 @@ void metod(int m, double h0)
             if (fn < fx)
                 break;
 
-            h = h / 2;
+            h /= 2.0;
             dr++;
 
             if (h < 1e-10)
             {
                 cout << "\nKrok zanadto malyy\n";
-                return;
+                break;
             }
         }
 
-        cout << fixed << setprecision(6);
+        if (print)
+        {
+            cout << fixed
+                 << setprecision(6);
 
-        cout << left
-             << setw(4)  << k + 1
-             << setw(11) << x1
-             << setw(11) << x2
-             << setw(13) << fx
-             << setw(11) << g1
-             << setw(11) << g2
-             << setw(12) << gn
-             << setw(11) << d1
-             << setw(11) << d2
-             << setw(10) << h
-             << setw(8)  << dr
-             << fn
-             << endl;
+            cout << left
+                 << setw(4)  << k + 1
+                 << setw(11) << x1
+                 << setw(11) << x2
+                 << setw(13) << fx
+                 << setw(11) << g1
+                 << setw(11) << g2
+                 << setw(12) << gn
+                 << setw(11) << d1
+                 << setw(11) << d2
+                 << setw(10) << h
+                 << setw(8)  << dr
+                 << fn
+                 << endl;
+        }
 
         x1 = xn1;
         x2 = xn2;
@@ -145,22 +170,93 @@ void metod(int m, double h0)
         k++;
     }
 
-    cout << "\nResult:\n";
-    cout << "x* = (" << x1 << "; " << x2 << ")" << endl;
-    cout << "F(x*) = " << fx << endl;
-    cout << "Iteraciy: " << k << endl;
-    cout << "NF = " << nf << endl;
-    cout << "NgradF = " << ng << endl;
-    cout << "Razom = " << nf + ng << endl;
+    double error =
+        sqrt(
+            (x1 - 3)*(x1 - 3) +
+            (x2 + 3)*(x2 + 3)
+        );
+
+    if (print)
+    {
+        cout << "\nResult:\n";
+        cout << "x* = (" << x1 << "; " << x2 << ")" << endl;
+        cout << "F(x*) = " << fx << endl;
+        cout << "Error = " << error << endl;
+        cout << "Iterations = " << k << endl;
+        cout << "NF = " << nf << endl;
+        cout << "NgradF = " << ng << endl;
+        cout << "Total = " << nf + ng << endl;
+    }
+
+    return
+    {
+        name,
+        h0,
+        x1, x2,
+        fx,
+        error,
+        k,
+        nf,
+        ng
+    };
 }
 
 int main()
 {
-    double h0 = 0.7;
+    cout << fixed << setprecision(6);
 
-    metod(1, h0);
-    metod(2, h0);
-    metod(3, h0);
+    cout << "LAB 8 - GRADIENT METHODS\n";
+    cout << "Exact x* = (3; -3)\n";
+    cout << "Exact F* = -45\n";
+
+    // h0 = 1
+    Result r1 = metod(1, 1.0, true);
+    Result r2 = metod(2, 1.0, true);
+    Result r3 = metod(3, 1.0, true);
+
+    // h0 = 0.7
+    Result r4 = metod(1, 0.7, true);
+    Result r5 = metod(2, 0.7, true);
+    Result r6 = metod(3, 0.7, true);
+
+    Result arr[6] =
+    {
+        r1, r2, r3,
+        r4, r5, r6
+    };
+
+    cout << "\n==============================\n";
+    cout << "SUMMARY\n";
+    cout << "==============================\n";
+
+    cout << left
+         << setw(14) << "Metric"
+         << setw(8)  << "h0"
+         << setw(12) << "x1"
+         << setw(12) << "x2"
+         << setw(14) << "F"
+         << setw(12) << "Error"
+         << setw(8)  << "Iter"
+         << setw(8)  << "NF"
+         << setw(10) << "Ngrad"
+         << "Total"
+         << endl;
+
+    for (int i = 0; i < 6; i++)
+    {
+        cout << left
+             << setw(14) << arr[i].name
+             << setw(8)  << arr[i].h0
+             << setw(12) << arr[i].x1
+             << setw(12) << arr[i].x2
+             << setw(14) << arr[i].f
+             << setw(12) << arr[i].error
+             << setw(8)  << arr[i].iter
+             << setw(8)  << arr[i].nf
+             << setw(10) << arr[i].ng
+             << arr[i].nf + arr[i].ng
+             << endl;
+    }
 
     return 0;
 }
