@@ -14,19 +14,40 @@ int main()
     double d = 0.1;
 
     double f0 = f(x0);
-    double x1 = x0 + d;
-    double f1 = f(x1);
-
-    if (f1 >= f0)
-    {
-        d = -d;
-        x1 = x0 + d;
-        f1 = f(x1);
-    }
+    double fp = f(x0 + d);
+    double fm = f(x0 - d);
 
     cout << fixed << setprecision(6);
 
     cout << "Metod Svenna\n\n";
+
+    // Якщо обидві сусідні точки гірші
+    if (fp >= f0 && fm >= f0)
+    {
+        double a = x0 - d;
+        double b = x0 + d;
+
+        cout << "f(x0-d) >= f(x0) and f(x0+d) >= f(x0)\n";
+        cout << "Interval: [" << a << "; " << b << "]\n";
+        cout << "L0 = " << b - a << endl;
+
+        return 0;
+    }
+
+    // Вибір напрямку
+    double x1, f1;
+
+    if (fp < f0)
+    {
+        x1 = x0 + d;
+        f1 = fp;
+    }
+    else
+    {
+        d = -d;
+        x1 = x0 + d;
+        f1 = fm;
+    }
 
     cout << left
          << setw(5) << "k"
@@ -105,7 +126,9 @@ int main()
                  << "[" << a << "; " << b << "]"
                  << endl;
 
-            cout << "\nL0 = " << b - a << endl;
+            cout << "\nL0 = "
+                 << b - a
+                 << endl;
 
             break;
         }
