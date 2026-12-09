@@ -5,13 +5,82 @@
 #include <string>
 #include <limits>
 #include <algorithm>
+#include <numeric>
 
 using namespace std;
 
 const double EPS = 1e-9;
 
-// Pivot
+struct Point
+{
+    double x1, x2;
+};
 
+struct Constraint
+{
+    double a1, a2, b;
+};
+
+struct SimplexResult
+{
+    double x1 = 0;
+    double x2 = 0;
+    double z = 0;
+    vector<double> shadow;
+    vector<Point> path;
+    bool ok = true;
+    bool unbounded = false;
+};
+
+struct TwoPhaseResult
+{
+    double x1 = 0;
+    double x2 = 0;
+    double W = 0;
+    bool ok = true;
+};
+
+struct RosenResult
+{
+    double x1 = 0;
+    double x2 = 0;
+    double z = 0;
+    vector<double> u;
+    vector<Point> path;
+};
+
+// Формат числа як звичайного дробу
+string frac(double x)
+{
+    if (fabs(x) < 1e-9)
+        return "0";
+
+    for (int d = 1; d <= 1000; d++)
+    {
+        long long n = llround(x * d);
+
+        if (fabs(x - (double)n / d) < 1e-7)
+        {
+            long long g =
+                gcd(llabs(n), (long long)d);
+
+            n /= g;
+            long long den = d / g;
+
+            if (den == 1)
+                return to_string(n);
+
+            return to_string(n) + "/" +
+                   to_string(den);
+        }
+    }
+
+    ostringstream out;
+    out << fixed << setprecision(6) << x;
+    return out.str();
+}
+
+// Симплексний поворот
 void pivot(vector<vector<double>>& T,
            vector<int>& basis,
            int row,
@@ -43,37 +112,30 @@ void pivot(vector<vector<double>>& T,
 }
 
 // Вибір ведучого стовпця
-
 int chooseColumn(const vector<vector<double>>& T,
                  string rule)
 {
     int m = T.size() - 1;
     int n = T[0].size() - 1;
 
-    int col = -1;
-
     if (rule == "bland")
     {
         for (int j = 0; j < n; j++)
-        {
             if (T[m][j] < -EPS)
-            {
-                col = j;
-                break;
-            }
-        }
-    }
-    else
-    {
-        double best = -EPS;
+                return j;
 
-        for (int j = 0; j < n; j++)
+        return -1;
+    }
+
+    int col = -1;
+    double best = -EPS;
+
+    for (int j = 0; j < n; j++)
+    {
+        if (T[m][j] < best)
         {
-            if (T[m][j] < best)
-            {
-                best = T[m][j];
-                col = j;
-            }
+            best = T[m][j];
+            col = j;
         }
     }
 
@@ -81,7 +143,6 @@ int chooseColumn(const vector<vector<double>>& T,
 }
 
 // Вибір ведучого рядка
-
 int chooseRow(const vector<vector<double>>& T,
               int col)
 {
@@ -98,8 +159,7 @@ int chooseRow(const vector<vector<double>>& T,
         if (T[i][col] > EPS)
         {
             double q =
-                T[i][rhs] /
-                T[i][col];
+                T[i][rhs] / T[i][col];
 
             if (q < best - EPS)
             {
@@ -112,8 +172,7 @@ int chooseRow(const vector<vector<double>>& T,
     return row;
 }
 
-// Друк таблиці
-
+// Друк симплекс-таблиці дробами
 void printTable(const vector<vector<double>>& T,
                 const vector<int>& basis,
                 const vector<string>& names,
@@ -128,10 +187,9 @@ void printTable(const vector<vector<double>>& T,
          << setw(8) << "basis";
 
     for (int j = 0; j < C - 1; j++)
-        cout << setw(10) << names[j];
+        cout << setw(12) << names[j];
 
-    cout << setw(10) << "b"
-         << endl;
+    cout << setw(12) << "b" << endl;
 
     for (int i = 0; i < m; i++)
     {
@@ -140,8 +198,8 @@ void printTable(const vector<vector<double>>& T,
              << names[basis[i]];
 
         for (int j = 0; j < C; j++)
-            cout << setw(10)
-                 << T[i][j];
+            cout << setw(12)
+                 << frac(T[i][j]);
 
         cout << endl;
     }
@@ -150,31 +208,56 @@ void printTable(const vector<vector<double>>& T,
          << setw(8) << "Z";
 
     for (int j = 0; j < C; j++)
-        cout << setw(10)
-             << T[m][j];
+        cout << setw(12)
+             << frac(T[m][j]);
 
     cout << endl;
 }
 
-// Звичайний simplex
-
-void runSimplex(vector<vector<double>> T,
-                vector<int> basis,
-                vector<string> names,
-                string rule)
+// Поточна вершина симплекс-таблиці
+Point currentPoint(
+    const vector<vector<double>>& T,
+    const vector<int>& basis)
 {
+    int rhs = T[0].size() - 1;
+
+    Point p{0, 0};
+
+    for (int i = 0;
+         i < (int)basis.size();
+         i++)
+    {
+        if (basis[i] == 0)
+            p.x1 = T[i][rhs];
+
+        if (basis[i] == 1)
+            p.x2 = T[i][rhs];
+    }
+
+    return p;
+}
+
+// Симплекс Данцига або Бленда
+SimplexResult runSimplex(
+    vector<vector<double>> T,
+    vector<int> basis,
+    const vector<string>& names,
+    string rule)
+{
+    SimplexResult result;
+
     int k = 0;
 
-    printTable(T,
-               basis,
-               names,
-               k);
+    result.path.push_back(
+        currentPoint(T, basis)
+    );
+
+    printTable(T, basis, names, k);
 
     while (true)
     {
         int col =
-            chooseColumn(T,
-                         rule);
+            chooseColumn(T, rule);
 
         if (col == -1)
         {
@@ -183,13 +266,16 @@ void runSimplex(vector<vector<double>> T,
         }
 
         int row =
-            chooseRow(T,
-                      col);
+            chooseRow(T, col);
 
         if (row == -1)
         {
-            cout << "\nZ UNBOUNDED\n";
-            return;
+            cout << "\nOBJECTIVE IS UNBOUNDED\n";
+
+            result.ok = false;
+            result.unbounded = true;
+
+            return result;
         }
 
         cout << "\nEnter: "
@@ -197,84 +283,237 @@ void runSimplex(vector<vector<double>> T,
              << ", leave: "
              << names[basis[row]]
              << ", pivot = "
-             << T[row][col]
+             << frac(T[row][col])
              << endl;
 
-        pivot(T,
-              basis,
-              row,
-              col);
+        pivot(T, basis, row, col);
 
         k++;
 
-        printTable(T,
-                   basis,
-                   names,
-                   k);
+        result.path.push_back(
+            currentPoint(T, basis)
+        );
+
+        printTable(T, basis, names, k);
     }
 
-    int rhs =
-        T[0].size() - 1;
+    int rhs = T[0].size() - 1;
 
-    double x1 = 0;
-    double x2 = 0;
+    Point p =
+        currentPoint(T, basis);
 
-    for (int i = 0;
-         i < (int)basis.size();
-         i++)
-    {
-        if (basis[i] == 0)
-            x1 = T[i][rhs];
+    result.x1 = p.x1;
+    result.x2 = p.x2;
+    result.z = T.back()[rhs];
 
-        if (basis[i] == 1)
-            x2 = T[i][rhs];
-    }
+    // Тіньові ціни з фінального Z-рядка
+    for (int j = 2; j <= 4; j++)
+        result.shadow.push_back(
+            T.back()[j]
+        );
 
     cout << "\nResult:\n";
 
     cout << "x1 = "
-         << x1 << endl;
+         << result.x1 << endl;
 
     cout << "x2 = "
-         << x2 << endl;
+         << result.x2 << endl;
 
     cout << "Z = "
-         << T.back()[rhs]
-         << endl;
+         << result.z << endl;
 
-    // Тіньові ціни
     cout << "Shadow prices: ";
 
-    for (int j = 2;
-         j <= 4;
-         j++)
+    for (int i = 0;
+         i < (int)result.shadow.size();
+         i++)
     {
-        cout << T.back()[j];
-
-        if (j != 4)
+        if (i)
             cout << "; ";
+
+        cout << result.shadow[i];
     }
 
     cout << endl;
+
+    return result;
 }
 
-// Двофазний метод для частини 2
-
-void twoPhase()
+// Перевірка допустимості точки
+bool feasible(double x1,
+              double x2,
+              const vector<Constraint>& c)
 {
+    for (const auto& q : c)
+    {
+        if (q.a1*x1 +
+            q.a2*x2 >
+            q.b + 1e-7)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Пошук вершин області
+vector<Point> findVertices(
+    const vector<Constraint>& c)
+{
+    vector<Point> vertices;
+
+    for (int i = 0;
+         i < (int)c.size();
+         i++)
+    {
+        for (int j = i + 1;
+             j < (int)c.size();
+             j++)
+        {
+            double det =
+                c[i].a1*c[j].a2 -
+                c[i].a2*c[j].a1;
+
+            if (fabs(det) < EPS)
+                continue;
+
+            double x1 =
+                (c[i].b*c[j].a2 -
+                 c[i].a2*c[j].b) / det;
+
+            double x2 =
+                (c[i].a1*c[j].b -
+                 c[i].b*c[j].a1) / det;
+
+            if (!feasible(x1, x2, c))
+                continue;
+
+            bool duplicate = false;
+
+            for (const Point& p : vertices)
+            {
+                if (hypot(
+                    p.x1 - x1,
+                    p.x2 - x2) < 1e-7)
+                {
+                    duplicate = true;
+                }
+            }
+
+            if (!duplicate)
+                vertices.push_back(
+                    {x1, x2}
+                );
+        }
+    }
+
+    return vertices;
+}
+
+// Значення цільової функції
+double Z(double x1, double x2)
+{
+    return 2*x1 + 4*x2;
+}
+
+// Двоїста задача з початкових коефіцієнтів
+void printDual(
+    const vector<vector<double>>& A,
+    const vector<double>& b,
+    const vector<double>& c,
+    const SimplexResult& simplex)
+{
+    cout << "\n==============================\n";
+    cout << "6. SHADOW PRICES / DUAL\n";
+    cout << "==============================\n";
+
+    cout << "y = (";
+
+    for (int i = 0;
+         i < (int)simplex.shadow.size();
+         i++)
+    {
+        if (i)
+            cout << "; ";
+
+        cout << simplex.shadow[i];
+    }
+
+    cout << ")\n";
+
+    cout << "Dual:\n";
+
+    cout << "W = ";
+
+    for (int i = 0;
+         i < (int)b.size();
+         i++)
+    {
+        if (i)
+            cout << " + ";
+
+        cout << b[i]
+             << "*y"
+             << i + 1;
+    }
+
+    cout << " -> min\n";
+
+    for (int j = 0;
+         j < (int)c.size();
+         j++)
+    {
+        for (int i = 0;
+             i < (int)A.size();
+             i++)
+        {
+            if (i)
+                cout << " + ";
+
+            cout << A[i][j]
+                 << "*y"
+                 << i + 1;
+        }
+
+        cout << " >= "
+             << c[j]
+             << endl;
+    }
+
+    cout << "y >= 0\n";
+
+    double W = 0;
+
+    for (int i = 0;
+         i < (int)b.size();
+         i++)
+    {
+        W +=
+            b[i] *
+            simplex.shadow[i];
+    }
+
+    cout << "Check:\n";
+    cout << "W = " << W << endl;
+    cout << "Z = "
+         << simplex.z
+         << endl;
+
+    cout << "Difference = "
+         << fabs(W - simplex.z)
+         << endl;
+}
+
+// Двофазний метод
+TwoPhaseResult twoPhase()
+{
+    TwoPhaseResult result;
+
     cout << "\n==============================\n";
     cout << "7. TWO-PHASE METHOD\n";
     cout << "==============================\n";
-
-    /*
-    x1 + 2x2 >= 10
-    x1 <= 8
-    x2 <= 7
-
-    x1 + 2x2 - s1 + a1 = 10
-    x1 + s2 = 8
-    x2 + s3 = 7
-    */
 
     vector<string> names =
     {
@@ -285,14 +524,11 @@ void twoPhase()
 
     vector<vector<double>> T =
     {
-        { 1, 2, -1, 0, 0, 1, 10 },
-        { 1, 0,  0, 1, 0, 0,  8 },
-        { 0, 1,  0, 0, 1, 0,  7 },
+        {1, 2, -1, 0, 0, 1, 10},
+        {1, 0,  0, 1, 0, 0,  8},
+        {0, 1,  0, 0, 1, 0,  7},
 
-        // Фаза 1:
-        // max(-a1)
-        // після приведення по базису a1
-        { -1, -2, 1, 0, 0, 0, -10 }
+        {-1, -2, 1, 0, 0, 0, -10}
     };
 
     vector<int> basis =
@@ -304,28 +540,25 @@ void twoPhase()
 
     int k = 0;
 
-    printTable(T,
-               basis,
-               names,
-               k);
+    printTable(T, basis, names, k);
 
     while (true)
     {
         int col =
-            chooseColumn(T,
-                         "dantzig");
+            chooseColumn(T, "dantzig");
 
         if (col == -1)
             break;
 
         int row =
-            chooseRow(T,
-                      col);
+            chooseRow(T, col);
 
         if (row == -1)
         {
-            cout << "No feasible solution\n";
-            return;
+            cout << "\nOBJECTIVE IS UNBOUNDED\n";
+
+            result.ok = false;
+            return result;
         }
 
         cout << "\nEnter: "
@@ -334,43 +567,45 @@ void twoPhase()
              << names[basis[row]]
              << endl;
 
-        pivot(T,
-              basis,
-              row,
-              col);
+        pivot(T, basis, row, col);
 
         k++;
 
-        printTable(T,
-                   basis,
-                   names,
-                   k);
+        printTable(T, basis, names, k);
     }
 
+    double phase1 =
+        T.back().back();
+
     cout << "\nPhase 1 result = "
-         << T.back().back()
+         << phase1
          << endl;
 
-    // Видаляємо artificial a1
+    // Перевірка допустимості після Phase 1
+    if (fabs(phase1) > 1e-7)
+    {
+        cout << "NO FEASIBLE SOLUTION\n";
 
+        result.ok = false;
+        return result;
+    }
+
+    cout << "Phase 1 check: OK\n";
+
+    // Видаляємо штучну змінну
     for (auto& row : T)
         row.erase(row.begin() + 5);
 
     names.erase(names.begin() + 5);
 
-    // Фаза 2
-    // max(-W) = -2x1 - 8x2
-
+    // Ціль Phase 2: max(-W)
     T.back() =
     {
         2, 8, 0, 0, 0, 0
     };
 
-    // приводимо рядок Z до поточного базису
-
-    for (int i = 0;
-         i < 3;
-         i++)
+    // Канонізуємо Z-рядок
+    for (int i = 0; i < 3; i++)
     {
         int bj = basis[i];
 
@@ -393,28 +628,25 @@ void twoPhase()
 
     k = 0;
 
-    printTable(T,
-               basis,
-               names,
-               k);
+    printTable(T, basis, names, k);
 
     while (true)
     {
         int col =
-            chooseColumn(T,
-                         "dantzig");
+            chooseColumn(T, "dantzig");
 
         if (col == -1)
             break;
 
         int row =
-            chooseRow(T,
-                      col);
+            chooseRow(T, col);
 
         if (row == -1)
         {
-            cout << "Unbounded\n";
-            return;
+            cout << "\nOBJECTIVE IS UNBOUNDED\n";
+
+            result.ok = false;
+            return result;
         }
 
         cout << "\nEnter: "
@@ -423,100 +655,81 @@ void twoPhase()
              << names[basis[row]]
              << endl;
 
-        pivot(T,
-              basis,
-              row,
-              col);
+        pivot(T, basis, row, col);
 
         k++;
 
-        printTable(T,
-                   basis,
-                   names,
-                   k);
+        printTable(T, basis, names, k);
     }
 
     int rhs =
         T[0].size() - 1;
 
-    double x1 = 0;
-    double x2 = 0;
+    Point p =
+        currentPoint(T, basis);
 
-    for (int i = 0;
-         i < 3;
-         i++)
-    {
-        if (basis[i] == 0)
-            x1 = T[i][rhs];
-
-        if (basis[i] == 1)
-            x2 = T[i][rhs];
-    }
-
-    double maxMinusW =
-        T.back()[rhs];
-
-    double W =
-        -maxMinusW;
+    result.x1 = p.x1;
+    result.x2 = p.x2;
+    result.W = -T.back()[rhs];
 
     cout << "\nResult part 2:\n";
 
     cout << "x1 = "
-         << x1 << endl;
+         << result.x1 << endl;
 
     cout << "x2 = "
-         << x2 << endl;
+         << result.x2 << endl;
 
     cout << "W = "
-         << W << endl;
+         << result.W << endl;
+
+    return result;
 }
 
-
-// ПУНКТ 8. МЕТОД РОЗЕНА ДЛЯ ЛІНІЙНОЇ ЗАДАЧІ
-
-
+// Стіна для методу Розена
 struct RWall
 {
     double a1, a2, b;
     string name;
 };
 
+// Значення обмеження
 double RG(const RWall& w,
-          double x1, double x2)
+          double x1,
+          double x2)
 {
-    return w.a1 * x1 +
-           w.a2 * x2 -
+    return w.a1*x1 +
+           w.a2*x2 -
            w.b;
 }
 
-// Мінімізуємо F = -Z
+// Градієнт F=-Z
 void Rgrad(double& g1,
            double& g2)
 {
-    g1 = -2.0;
-    g2 = -4.0;
+    g1 = -2;
+    g2 = -4;
 }
 
+// Перевірка активної стіни
 bool RisActive(const vector<int>& I,
                int j)
 {
-    for (int q : I)
-        if (q == j)
-            return true;
-
-    return false;
+    return find(
+        I.begin(),
+        I.end(),
+        j
+    ) != I.end();
 }
 
-// d = -P * gradF
-void Rdirection(double x1,
-                double x2,
-                const vector<RWall>& walls,
-                const vector<int>& I,
-                double& d1,
-                double& d2)
+// Напрямок Розена
+void Rdirection(
+    const vector<RWall>& walls,
+    const vector<int>& I,
+    double& d1,
+    double& d2)
 {
     double g1, g2;
-
     Rgrad(g1, g2);
 
     if (I.empty())
@@ -532,43 +745,27 @@ void Rdirection(double x1,
             walls[I[0]];
 
         double n2 =
-            a.a1 * a.a1 +
-            a.a2 * a.a2;
+            a.a1*a.a1 +
+            a.a2*a.a2;
 
         double q =
-            (a.a1 * g1 +
-             a.a2 * g2) / n2;
+            (a.a1*g1 +
+             a.a2*g2) / n2;
 
         d1 =
-            -(g1 - q * a.a1);
+            -(g1 - q*a.a1);
 
         d2 =
-            -(g2 - q * a.a2);
+            -(g2 - q*a.a2);
 
         return;
     }
 
-    // У R2 дві незалежні активні стіни
-    // повністю блокують рух
-
-    const RWall& a =
-        walls[I[0]];
-
-    const RWall& b =
-        walls[I[1]];
-
-    double det =
-        a.a1 * b.a2 -
-        a.a2 * b.a1;
-
-    if (fabs(det) > EPS)
-    {
-        d1 = 0;
-        d2 = 0;
-    }
+    d1 = 0;
+    d2 = 0;
 }
 
-// Множники активних стін
+// Множники Розена
 vector<double> Rmultipliers(
     const vector<RWall>& walls,
     const vector<int>& I)
@@ -576,7 +773,6 @@ vector<double> Rmultipliers(
     vector<double> u;
 
     double g1, g2;
-
     Rgrad(g1, g2);
 
     if (I.empty())
@@ -588,15 +784,14 @@ vector<double> Rmultipliers(
             walls[I[0]];
 
         double n2 =
-            a.a1 * a.a1 +
-            a.a2 * a.a2;
+            a.a1*a.a1 +
+            a.a2*a.a2;
 
         double v =
-            -(a.a1 * g1 +
-              a.a2 * g2) / n2;
+            -(a.a1*g1 +
+              a.a2*g2) / n2;
 
         u.push_back(v);
-
         return u;
     }
 
@@ -607,36 +802,36 @@ vector<double> Rmultipliers(
         walls[I[1]];
 
     double m11 =
-        a.a1 * a.a1 +
-        a.a2 * a.a2;
+        a.a1*a.a1 +
+        a.a2*a.a2;
 
     double m12 =
-        a.a1 * b.a1 +
-        a.a2 * b.a2;
+        a.a1*b.a1 +
+        a.a2*b.a2;
 
     double m22 =
-        b.a1 * b.a1 +
-        b.a2 * b.a2;
+        b.a1*b.a1 +
+        b.a2*b.a2;
 
     double y1 =
-        a.a1 * g1 +
-        a.a2 * g2;
+        a.a1*g1 +
+        a.a2*g2;
 
     double y2 =
-        b.a1 * g1 +
-        b.a2 * g2;
+        b.a1*g1 +
+        b.a2*g2;
 
     double det =
-        m11 * m22 -
-        m12 * m12;
+        m11*m22 -
+        m12*m12;
 
     double u1 =
-        -(m22 * y1 -
-          m12 * y2) / det;
+        -(m22*y1 -
+          m12*y2) / det;
 
     double u2 =
-        -(-m12 * y1 +
-          m11 * y2) / det;
+        -(-m12*y1 +
+          m11*y2) / det;
 
     u.push_back(u1);
     u.push_back(u2);
@@ -644,52 +839,42 @@ vector<double> Rmultipliers(
     return u;
 }
 
-void rosenLP()
+// Метод Розена
+RosenResult rosenLP()
 {
+    RosenResult result;
+
     cout << "\n==============================\n";
     cout << "8. ROSEN METHOD\n";
     cout << "==============================\n";
 
-    // Стіни у формі a*x <= b
-
     vector<RWall> walls =
     {
-        // x1 <= 3
         { 1,  0,  3, "x1 <= 3" },
-
-        // x2 <= 8
         { 0,  1,  8, "x2 <= 8" },
-
-        // 4x1 + 3x2 <= 28
         { 4,  3, 28, "4x1+3x2 <= 28" },
-
-        // x1 >= 0 -> -x1 <= 0
         {-1,  0,  0, "x1 >= 0" },
-
-        // x2 >= 0 -> -x2 <= 0
         { 0, -1,  0, "x2 >= 0" }
     };
 
     double x1 = 0;
     double x2 = 0;
 
-    // У старті активні:
-    // x1 = 0 та x2 = 0
-
     vector<int> I =
     {
         3, 4
     };
 
-    int k = 0;
+    result.path.push_back(
+        {x1, x2}
+    );
 
-    cout << fixed
-         << setprecision(6);
+    int k = 0;
 
     cout << left
          << setw(5)  << "k"
          << setw(24) << "x"
-         << setw(24) << "active"
+         << setw(18) << "active"
          << setw(24) << "d"
          << setw(12) << "hmax"
          << setw(12) << "Z"
@@ -700,56 +885,53 @@ void rosenLP()
         double d1, d2;
 
         Rdirection(
-            x1, x2,
-            walls, I,
-            d1, d2
+            walls,
+            I,
+            d1,
+            d2
         );
 
-        double norm =
-            sqrt(d1 * d1 +
-                 d2 * d2);
+        double n =
+            hypot(d1, d2);
 
-
-        // Якщо d = 0 -> дивимось множники
-
-        if (norm < 1e-9)
+        if (n < EPS)
         {
             vector<double> u =
                 Rmultipliers(
-                    walls, I);
-
-            bool stop = true;
+                    walls, I
+                );
 
             int pos = -1;
-            double minU = 1e100;
+            double minU = 0;
 
             for (int i = 0;
                  i < (int)u.size();
                  i++)
             {
-                if (u[i] < -1e-9)
+                if (u[i] < minU - EPS)
                 {
-                    stop = false;
-
-                    if (u[i] < minU)
-                    {
-                        minU = u[i];
-                        pos = i;
-                    }
+                    minU = u[i];
+                    pos = i;
                 }
             }
 
-            if (stop)
+            if (pos == -1)
             {
+                result.x1 = x1;
+                result.x2 = x2;
+                result.z = Z(x1, x2);
+                result.u = u;
+
                 cout << "\nSTOP\n";
 
                 cout << "x* = ("
-                     << x1 << "; "
-                     << x2 << ")\n";
+                     << result.x1
+                     << "; "
+                     << result.x2
+                     << ")\n";
 
                 cout << "Z* = "
-                     << 2 * x1 +
-                        4 * x2
+                     << result.z
                      << endl;
 
                 cout << "u = (";
@@ -789,10 +971,6 @@ void rosenLP()
             continue;
         }
 
-
-        // hmax
-
-
         double hmax =
             numeric_limits<double>
             ::infinity();
@@ -807,15 +985,15 @@ void rosenLP()
                 continue;
 
             double ad =
-                walls[j].a1 * d1 +
-                walls[j].a2 * d2;
+                walls[j].a1*d1 +
+                walls[j].a2*d2;
 
-            if (ad > 1e-12)
+            if (ad > EPS)
             {
                 double h =
                     (walls[j].b -
-                     walls[j].a1 * x1 -
-                     walls[j].a2 * x2)
+                     walls[j].a1*x1 -
+                     walls[j].a2*x2)
                     / ad;
 
                 if (h < hmax)
@@ -825,12 +1003,6 @@ void rosenLP()
                 }
             }
         }
-
-        // Для лінійної цілі вздовж d
-        // Z постійно росте.
-        // Тому завжди йдемо до паркана.
-
-        double h = hmax;
 
         string act = "{";
 
@@ -849,105 +1021,130 @@ void rosenLP()
 
         cout << left
              << setw(5) << k
-
              << setw(24)
              << ("(" +
                  to_string(x1) +
                  ";" +
                  to_string(x2) +
                  ")")
-
-             << setw(24)
-             << act
-
+             << setw(18) << act
              << setw(24)
              << ("(" +
                  to_string(d1) +
                  ";" +
                  to_string(d2) +
                  ")")
-
-             << setw(12)
-             << hmax
-
-             << setw(12)
-             << 2 * x1 +
-                4 * x2
-
+             << setw(12) << hmax
+             << setw(12) << Z(x1,x2)
              << endl;
 
-        x1 += h * d1;
-        x2 += h * d2;
-
-        // Явно ставимо точку на нову стіну
+        x1 += hmax*d1;
+        x2 += hmax*d2;
 
         if (jhit != -1)
         {
             double gj =
-                RG(walls[jhit],
-                   x1, x2);
+                RG(
+                    walls[jhit],
+                    x1, x2
+                );
 
             double n2 =
                 walls[jhit].a1 *
                 walls[jhit].a1 +
-
                 walls[jhit].a2 *
                 walls[jhit].a2;
 
             x1 -=
-                gj / n2 *
+                gj/n2 *
                 walls[jhit].a1;
 
             x2 -=
-                gj / n2 *
+                gj/n2 *
                 walls[jhit].a2;
 
             I.push_back(jhit);
         }
 
+        result.path.push_back(
+            {x1, x2}
+        );
+
         k++;
     }
 
-    cout << "\nSimplex Dantzig path:\n";
-    cout << "(0;0) -> (0;8) -> (1;8)\n";
-
-    cout << "Rosen result must be the same.\n";
-
-    cout << "Shadow prices from simplex: "
-         << "(0; 2.5; 0.5)\n";
+    return result;
 }
-
-// MAIN
 
 int main()
 {
     cout << fixed
          << setprecision(6);
 
-    // 1. VARIANT 15
-
     cout << "==============================\n";
     cout << "1. VARIANT 15\n";
     cout << "==============================\n";
 
-    cout << "Z = 2*x1 + 4*x2 -> max\n";
-    cout << "x1 <= 3\n";
-    cout << "x2 <= 8\n";
-    cout << "4*x1 + 3*x2 <= 28\n";
+    vector<vector<double>> A =
+    {
+        {1, 0},
+        {0, 1},
+        {4, 3}
+    };
 
-    // 2. VERTICES
+    vector<double> b =
+    {
+        3, 8, 28
+    };
+
+    vector<double> c =
+    {
+        2, 4
+    };
+
+    cout << "Z = "
+         << c[0] << "*x1 + "
+         << c[1] << "*x2 -> max\n";
+
+    for (int i = 0;
+         i < (int)A.size();
+         i++)
+    {
+        cout << A[i][0]
+             << "*x1 + "
+             << A[i][1]
+             << "*x2 <= "
+             << b[i]
+             << endl;
+    }
+
+    // Додаємо невід'ємність для пошуку вершин
+    vector<Constraint> walls =
+    {
+        { 1,  0,  3},
+        { 0,  1,  8},
+        { 4,  3, 28},
+        {-1,  0,  0},
+        { 0, -1,  0}
+    };
 
     cout << "\n==============================\n";
     cout << "2. VERTICES\n";
     cout << "==============================\n";
 
-    cout << "(0;0)     Z = 0\n";
-    cout << "(3;0)     Z = 6\n";
-    cout << "(3;5.333333) Z = 27.333333\n";
-    cout << "(1;8)     Z = 34\n";
-    cout << "(0;8)     Z = 32\n";
+    vector<Point> vertices =
+        findVertices(walls);
 
-    // 3-4. DANTZIG
+    for (const Point& p : vertices)
+    {
+        cout << "("
+             << frac(p.x1)
+             << ";"
+             << frac(p.x2)
+             << ")  Z = "
+             << frac(Z(p.x1,p.x2))
+             << endl;
+    }
 
     vector<string> names =
     {
@@ -957,11 +1154,11 @@ int main()
 
     vector<vector<double>> T =
     {
-        { 1, 0, 1, 0, 0, 3 },
-        { 0, 1, 0, 1, 0, 8 },
-        { 4, 3, 0, 0, 1, 28 },
+        {1, 0, 1, 0, 0, 3},
+        {0, 1, 0, 1, 0, 8},
+        {4, 3, 0, 0, 1, 28},
 
-        { -2, -4, 0, 0, 0, 0 }
+        {-2, -4, 0, 0, 0, 0}
     };
 
     vector<int> basis =
@@ -973,75 +1170,130 @@ int main()
     cout << "3-4. DANTZIG SIMPLEX\n";
     cout << "==============================\n";
 
-    runSimplex(T,
-               basis,
-               names,
-               "dantzig");
-
-    // 5. BLAND
+    SimplexResult dantzig =
+        runSimplex(
+            T,
+            basis,
+            names,
+            "dantzig"
+        );
 
     cout << "\n==============================\n";
     cout << "5. BLAND RULE\n";
     cout << "==============================\n";
 
-    runSimplex(T,
-               basis,
-               names,
-               "bland");
+    SimplexResult bland =
+        runSimplex(
+            T,
+            basis,
+            names,
+            "bland"
+        );
 
-    // 6. DUAL CHECK
+    printDual(
+        A,
+        b,
+        c,
+        dantzig
+    );
 
-    cout << "\n==============================\n";
-    cout << "6. SHADOW PRICES / DUAL\n";
-    cout << "==============================\n";
+    TwoPhaseResult part2 =
+        twoPhase();
 
-    cout << "y = (0; 2.5; 0.5)\n";
+    RosenResult rosen =
+        rosenLP();
 
-    cout << "Dual:\n";
+    cout << "\nSimplex Dantzig path:\n";
 
-    cout << "W = 3*y1 + 8*y2 + 28*y3 -> min\n";
+    for (int i = 0;
+         i < (int)dantzig.path.size();
+         i++)
+    {
+        if (i)
+            cout << " -> ";
 
-    cout << "y1 + 4*y3 >= 2\n";
+        cout << "("
+             << frac(dantzig.path[i].x1)
+             << ";"
+             << frac(dantzig.path[i].x2)
+             << ")";
+    }
 
-    cout << "y2 + 3*y3 >= 4\n";
+    cout << endl;
 
-    cout << "y >= 0\n";
+    cout << "Rosen path:\n";
 
-    cout << "Check:\n";
+    for (int i = 0;
+         i < (int)rosen.path.size();
+         i++)
+    {
+        if (i)
+            cout << " -> ";
 
-    cout << "W = "
-         << 3 * 0
-          + 8 * 2.5
-          + 28 * 0.5
-         << endl;
+        cout << "("
+             << frac(rosen.path[i].x1)
+             << ";"
+             << frac(rosen.path[i].x2)
+             << ")";
+    }
 
-    cout << "Z = 34\n";
+    cout << endl;
 
+    cout << "Shadow prices from simplex: (";
 
-    // 7. TWO PHASE
+    for (int i = 0;
+         i < (int)dantzig.shadow.size();
+         i++)
+    {
+        if (i)
+            cout << "; ";
 
-    twoPhase();
+        cout << dantzig.shadow[i];
+    }
 
-
-    // 8. ROSEN - BONUS
-
-    rosenLP();
-
-
-    // SUMMARY
+    cout << ")\n";
 
     cout << "\n==============================\n";
     cout << "SUMMARY\n";
     cout << "==============================\n";
 
     cout << "Part 1:\n";
-    cout << "x* = (1; 8)\n";
-    cout << "Z* = 34\n";
-    cout << "shadow prices = (0; 2.5; 0.5)\n";
+
+    cout << "x* = ("
+         << dantzig.x1
+         << "; "
+         << dantzig.x2
+         << ")\n";
+
+    cout << "Z* = "
+         << dantzig.z
+         << endl;
+
+    cout << "shadow prices = (";
+
+    for (int i = 0;
+         i < (int)dantzig.shadow.size();
+         i++)
+    {
+        if (i)
+            cout << "; ";
+
+        cout << dantzig.shadow[i];
+    }
+
+    cout << ")\n";
 
     cout << "\nPart 2:\n";
-    cout << "x* = (8; 1)\n";
-    cout << "W* = 24\n";
+
+    cout << "x* = ("
+         << part2.x1
+         << "; "
+         << part2.x2
+         << ")\n";
+
+    cout << "W* = "
+         << part2.W
+         << endl;
 
     return 0;
 }
